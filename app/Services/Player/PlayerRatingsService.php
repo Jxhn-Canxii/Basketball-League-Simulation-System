@@ -293,7 +293,8 @@ class PlayerRatingsService
                             'contract_type' => 0,
                             'player_option' => 0,
                             'team_option' => 0,
-                            'no_trade_clause' => 0
+                            'no_trade_clause' => 0,
+                            'is_active' => 0
                         ]);
 
                     $player->is_active = 0;
@@ -674,6 +675,7 @@ class PlayerRatingsService
                 'nationality' => $player->country,
                 'coach_iq' => $player->basketball_iq_rating,
                 'coaching_style' => $coachingStyle ?? 'balanced',
+                'age' => $player->age,
                 'retirement_age' => $retirementAge,
                 'experience_years' => 0,
                 'offensive_rating' => rand(50,99), 

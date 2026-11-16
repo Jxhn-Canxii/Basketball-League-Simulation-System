@@ -76,7 +76,7 @@
 
         <!-- Table -->
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[720px]">
+            <table class="w-full">
                 <thead>
                     <tr class="border-b border-slate-800 bg-[#0d1117]">
                         <th

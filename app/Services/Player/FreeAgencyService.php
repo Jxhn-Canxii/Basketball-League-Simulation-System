@@ -556,6 +556,12 @@ class FreeAgencyService
                 ->where('is_active', 1)
                 ->count();
 
+
+            $injuryCount = DB::table('players')
+                ->where('team_id', $teamId)
+                ->where('is_injured', 1)
+                ->count();
+
             /*
             * Roster is full.
             */
@@ -569,6 +575,14 @@ class FreeAgencyService
             */
             if ($rosterCount > 15) {
                 $playerNeedsToWaive = CEIL($rosterCount - 15); //18 - 15 = 3 needs to be waived
+
+                $this->clearRosterSpot($teamId,$seasonId,$playerNeedsToWaive, $round);
+
+                break;
+            }
+
+            if($injuryCount > 9){
+                $playerNeedsToWaive = 2; //18 - 15 = 3 needs to be waived
 
                 $this->clearRosterSpot($teamId,$seasonId,$playerNeedsToWaive, $round);
 

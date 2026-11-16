@@ -1409,15 +1409,15 @@ class PlayoffService
             ->where('round', $round)
             ->where('season_id', $seasonId);
 
-        if (!in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals'])) {
+        if (!in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals'])) {
             // Filter by conference only if not special round
             $query->where('conference_id', $conferenceId);
         }
 
         $winners = $query->pluck('winner_id')->toArray();
 
-        // If the round is semi_finals or inter_conference_semi_finals or inter_conference_finals, rank the winners by overall_rank
-        if (in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals', 'quarter_finals', 'round_of_16'])) {
+        // If the round is semi_finals or interconference_semi_finals or interconference_finals, rank the winners by overall_rank
+        if (in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals', 'quarter_finals', 'round_of_16'])) {
             $winners = DB::table('standings_view')
                 ->where('season_id', $seasonId)
                 ->whereIn('team_id', $winners)
@@ -1440,7 +1440,7 @@ class PlayoffService
             ->where('round', $round)
             ->where('season_id', $seasonId);
 
-        if (!in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals'])) {
+        if (!in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals'])) {
             // Filter by conference only if not special round
             $query->where('conference_id', $conferenceId);
         }
@@ -1450,8 +1450,8 @@ class PlayoffService
 
         $qualified = array_merge($home,$away);
 
-        // If the round is semi_finals or inter_conference_semi_finals or inter_conference_finals, rank the winners by overall_rank
-        if (in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals', 'quarter_finals', 'round_of_16'])) {
+        // If the round is semi_finals or interconference_semi_finals or interconference_finals, rank the winners by overall_rank
+        if (in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals', 'quarter_finals', 'round_of_16'])) {
             $qualified = DB::table('standings_view')
                 ->where('season_id', $seasonId)
                 ->whereIn('team_id', $qualified)
@@ -1473,15 +1473,15 @@ class PlayoffService
             ->where('round', $round)
             ->where('season_id', $seasonId);
 
-        if (!in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals'])) {
+        if (!in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals'])) {
             // Filter by conference only if not special round
             $query->where('conference_id', $conferenceId);
         }
 
         $winners = $query->pluck('winner_team_id')->toArray();
 
-        // If the round is semi_finals or inter_conference_semi_finals or inter_conference_finals, rank the winners by overall_rank
-        if (in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals', 'quarter_finals', 'round_of_16'])) {
+        // If the round is semi_finals or interconference_semi_finals or interconference_finals, rank the winners by overall_rank
+        if (in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals', 'quarter_finals', 'round_of_16'])) {
         
             $winners = DB::table('standings_view')
                 ->where('season_id', $seasonId)
@@ -1503,7 +1503,7 @@ class PlayoffService
             ->where('round', $round)
             ->where('season_id', $seasonId);
 
-        if (!in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals'])) {
+        if (!in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals'])) {
             // Filter by conference only if not special round
             $query->where('conference_id', $conferenceId);
         }
@@ -1513,8 +1513,8 @@ class PlayoffService
 
         $qualified = array_merge($winner,$loser);
 
-        // If the round is semi_finals or inter_conference_semi_finals or inter_conference_finals, rank the winners by overall_rank
-        if (in_array($round, ['semi_finals', 'inter_conference_semi_finals','inter_conference_finals', 'quarter_finals', 'round_of_16'])) {
+        // If the round is semi_finals or interconference_semi_finals or interconference_finals, rank the winners by overall_rank
+        if (in_array($round, ['semi_finals', 'interconference_semi_finals','interconference_finals', 'quarter_finals', 'round_of_16'])) {
         
             $winnerIds = DB::table('standings_view')
                 ->where('season_id', $seasonId)

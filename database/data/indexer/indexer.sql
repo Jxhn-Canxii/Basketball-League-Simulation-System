@@ -40,7 +40,8 @@ BEGIN
               'drafts',
               'draft_pick_rights',
               'conferences',
-              'coaches'
+              'coaches',
+              'career_highlights'
           )
           AND INDEX_NAME <> 'PRIMARY'
           AND NON_UNIQUE = 1;
@@ -136,7 +137,16 @@ ALTER TABLE players
 
 
 /* ============================================================
-   GAME QUARTER BREAKDOWN
+    CAREER HIGHLIGHTS
+   ============================================================ */
+
+ALTER TABLE career_highlights
+
+    ADD INDEX idx_career_highlights_type
+        (player_id, `type`),
+
+/* ============================================================
+    GAME QUARTER BREAKDOWN
    ============================================================ */
 
 ALTER TABLE game_quarter_breakdown

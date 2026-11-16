@@ -128,7 +128,7 @@
 
         <!-- Table -->
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[720px]">
+            <table class="w-full">
                 <thead>
                     <tr class="border-b border-slate-800 bg-[#0d1117]">
                         <th
@@ -277,15 +277,7 @@
             v-if="top_scorers.total"
             class="border-t border-slate-800 bg-[#0a0d12] px-4 py-3 sm:px-6"
         >
-            <div
-                class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-                <div
-                    class="text-[9px] font-bold uppercase tracking-widest text-slate-600"
-                >
-                    {{ top_scorers.total }} Franchise Records
-                </div>
-
+            <div>
                 <div class="flex overflow-x-auto">
                     <Paginator
                         :page_number="search_topstats.page_num"

@@ -438,7 +438,23 @@ class TestController extends Controller
 
     }
     public function gameflow(){
-        return true;
+        $retiredPlayers = DB::table('players')
+            ->select('players.id as player_id','players.age as player_age','coaches.experience_years as exp')
+            ->join('coaches','players.id','=','coaches.player_id')
+            ->where('players.is_active',0)
+            ->get();
+
+        foreach ($retiredPlayers as $player) {
+            $updatedAge = $player->player_age + $player->exp;
+
+            DB::table('coaches')
+                ->where('player_id',$player->player_id)
+                ->update([
+                    'age' => $updatedAge
+                ]);
+        }
+
+        return 'Success';
     }
     public function playByPlay(){
         $events = DB::table('play_by_play')->get();

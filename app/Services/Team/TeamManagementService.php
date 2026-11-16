@@ -1066,8 +1066,12 @@ class TeamManagementService
             return; // Invalid parameters
         }
 
-        $players = DB::table('players')->where('team_id', $teamId)->get();
-        foreach ($players as $player) {
+        $injuredPlayers = DB::table('players')
+            ->where('team_id', $teamId)
+            ->where('is_injured', 1)
+            ->get();
+
+        foreach ($injuredPlayers as $player) {
             $this->teamInjury->handleInjuredPlayer($player, $seasonId, $seasonStatus);
 
         }
