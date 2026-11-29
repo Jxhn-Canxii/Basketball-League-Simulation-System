@@ -289,7 +289,7 @@ const renderChart = async () => {
 
                 plugins: {
                     title: {
-                        display: false,
+                        display: true,
                     },
 
                     legend: {
@@ -333,10 +333,14 @@ const renderChart = async () => {
                         displayColors: true,
 
                         callbacks: {
+                            title: (items) => {
+                                return items[0]?.label ?? "";
+                            },
+
                             label: (context) => {
                                 const value =
                                     context.raw ?? 0;
-
+                                
                                 return ` ${value} ${
                                     Number(value) === 1
                                         ? "Championship"

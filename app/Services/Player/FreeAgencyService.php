@@ -6,6 +6,7 @@ ini_set('max_execution_time', 1024); // 300 seconds = 5 minutes
 
 use App\Models\Player;
 use App\Services\Archive\ArchiveService;
+use App\Services\Coach\CoachDecisionService;
 use App\Services\Contract\ContractService;
 use App\Services\Helper\HelperService;
 use App\Services\Player\PlayerValuationService;
@@ -18,11 +19,13 @@ class FreeAgencyService
     protected $helper;
     protected $contractService;
     protected $valuationService;
+    protected $coachDecisionService;
     protected $archive;
 
     public function __construct()
     {
         // instantiate once so other methods can use it via $this->storeStats
+        $this->coachDecisionService = new CoachDecisionService();
         $this->storeStats = new PlayerSeasonStatsService();
         $this->helper = new HelperService();
         $this->contractService = new ContractService();
@@ -76,6 +79,7 @@ class FreeAgencyService
 
         // Add ordering for awards, finals MVP status, and role priority
         $query->orderByRaw("
+            players.overall_rating DESC,
             LENGTH(awards) DESC,
             is_finals_mvp DESC,
             FIELD(role, 'star player','all star', 'starter', 'role player', 'bench')
@@ -153,7 +157,7 @@ class FreeAgencyService
                 'players.role'
             )
             ->orderByDesc('players.overall_rating')
-            ->limit(10)
+            ->limit(15)
             ->get();
 
         // Top 10 by awards count
@@ -186,7 +190,7 @@ class FreeAgencyService
                 'players.role'
             )
             ->orderByDesc('awards_count')
-            ->limit(10)
+            ->limit(5)
             ->get();
 
         // Top 10 by EFF in latest season
@@ -214,7 +218,7 @@ class FreeAgencyService
             ->get();
 
         // Merge all and deduplicate by player_id
-        $merged = $byOverall->merge($byAwards)->merge($byEff)->unique('player_id')->values();
+        $merged = $byOverall->merge($byEff)->merge($byAwards)->unique('player_id')->values();
 
         // Return a random player from the merged top candidates
         if ($merged->isNotEmpty()) {
@@ -243,14 +247,14 @@ class FreeAgencyService
             ->first();
     }
 
-    public function generateFreeAgencyOffers($seasonId = null): array
+    public function generateFreeAgencyOffers(int $seasonId): array
     {
-        $seasonId = $seasonId ?? get_current_season_id();
+        
         $teams = DB::table('teams')->select('id', 'name')->get();
         $freeAgents = DB::table('players')
             ->where('team_id', 0)
             ->where('is_active', 1)
-            ->where('age', '<=', 65)
+            ->where('is_injured', 0)
             ->orderBy('overall_rating','desc')
             ->get();
 
@@ -457,59 +461,7 @@ class FreeAgencyService
             'contract_type' => $offer['contract_type'],
         ];
     }
-
-    public function runFreeAgencyPeriod($seasonId = null): array
-    {
-        $nextSeason = get_current_season_id() + 1;
-        $seasonId = $seasonId ?? $nextSeason;
-        $offers = $this->generateFreeAgencyOffers($seasonId);
-        $signed = [];
-
-        foreach ($offers as $bundle) {
-            $player = DB::table('players')->where('id', $bundle['player_id'])->first();
-            if (!$player) {
-                continue;
-            }
-
-            $bestOffer = $bundle['best_offer'];
-            if (!$bestOffer) {
-                continue;
-            }
-
-            $bestOffer = $this->handleRestrictedFA($player, $bestOffer);
-            $signedRecord = $this->signPlayer($player, (int) $bestOffer['team_id'], $bestOffer, $seasonId);
-
-            if ($signedRecord) {
-                $signed[] = $signedRecord;
-            }
-        }
-
-        // Final check for incomplete teams
-        $incompleteTeams = DB::table('teams')
-            ->leftJoin('players', 'teams.id', '=', 'players.team_id')
-            ->select('teams.name', DB::raw('COUNT(players.id) as player_count'))
-            ->where('teams.conference_id','>',0)
-            ->groupBy('teams.name')
-            ->havingRaw('COUNT(players.id) < 20')
-            ->get()
-            ->map(function ($team) {
-                return [
-                    'team_name' => $team->name,
-                    'players_needed' => 20 - $team->player_count,
-                ];
-            })->filter(fn($team) => $team['players_needed'] > 0);
-
-        return [
-            'message' => 'Players have been assigned to teams.',
-            // 'remaining_players' => count($activePlayers) - count($usedPlayerIds), // Calculate remaining players
-            'incomplete_teams' => $incompleteTeams,
-            'season_id' => $seasonId,
-            'signed' => $signed,
-            'signed_count' => count($signed),
-        ];
-    }
-
-    /**
+        /**
         * Fill open roster spots for a team after a trade.
         *
         * This is specifically for in-season roster vacancies.
@@ -931,12 +883,72 @@ class FreeAgencyService
         $offer = $this->contractService->getContractOffer($player, $team);
         $contractYears = $offer['years'];
 
+        $coach = DB::table('coaches')->where('team_id', $teamId)->first();
+
         // Start a database transaction to ensure atomicity
         DB::beginTransaction();
 
         try {
             if (!$this->contractService->canSignPlayer($teamId, $offer['salary'], $currentSeasonId)) {
                 throw new \RuntimeException('Team cannot afford this signing under current cap rules.');
+            }
+
+            $baseScore = (float) (
+                $offer['valuation']
+                ?? $offer['salary']
+                ?? 50
+            );
+        
+            $signingScore = $this->coachDecisionService
+                    ->getSigningScore(
+                        $coach,
+                        $player,
+                        $baseScore
+                    );
+
+            $approvalChance = $this->coachDecisionService
+                    ->getSigningApprovalChance(
+                        $coach,
+                        $signingScore
+                    );
+
+            $coachSigningApproved = $this->coachDecisionService
+                            ->randomDecision(
+                                max(45, $approvalChance)
+                            );
+
+            if(!$coachSigningApproved) {
+                DB::table('transactions')->insert([
+                    'player_id' => $player->id,
+                    'season_id' => $currentSeasonId,
+                    'details' => $teamName . ' coach has decided that it will not proceed to offer, ' .  $player->name . ' a contract worth. ' . $contractYears . ' years on a ' . $offer['contract_type'] . ' contract worth ₱' . number_format((float) $offer['salary'], 2) . '.',
+                    'from_team_id' => $teamId, // Assuming the player is a free agent and has no previous team
+                    'to_team_id' => 0,
+                    'status' => 'rejected',
+                ]);
+
+                throw new \RuntimeException('Coach has rejected the offer!');
+            }
+
+            $salary = (float) ($offer['salary'] ?? 0);
+
+            $isLoyalandSatisfied = ($player->satisfaction_rating > 75) && ($player->loyalty_rating > 90);
+            $isCoachCompetent = DB::table('coaches')->where('id',$coach->id)->value('winning_percentage') > 50;
+            $isTeamWinnerOnLast5Season = DB::table('team_season_info')->where('team_id',$teamId)->orderBy('id', 'desc')->limit(5)->sum('is_playoff_qualified') > 1;
+            $salaryFactor = $salary >= ($player->salary - ($player->salary * 0.15));
+            $shouldSign = ($isCoachCompetent && $isTeamWinnerOnLast5Season && $player->overall_rating > 80) || $isLoyalandSatisfied || $salaryFactor;
+
+            if(!$shouldSign) {
+                DB::table('transactions')->insert([
+                    'player_id' => $player->id,
+                    'season_id' => $currentSeasonId,
+                    'details' => $player->name . ' has rejected offer from ' . $teamName . ' for ' . $contractYears . ' years on a ' . $offer['contract_type'] . ' contract worth ₱' . number_format((float) $offer['salary'], 2) . '.',
+                    'from_team_id' => $teamId, // Assuming the player is a free agent and has no previous team
+                    'to_team_id' => 0,
+                    'status' => 'rejected',
+                ]);
+
+                throw new \RuntimeException('Player has rejected the offer!');
             }
 
             if($seasonId == 0){
@@ -1267,6 +1279,111 @@ class FreeAgencyService
         ]);
     }
 
+    public function runFreeAgencyPeriod($seasonId = null)
+    {
+        $nextSeason = get_current_season_id() + 1;
+        $seasonId = $seasonId ?? $nextSeason;
+
+        // Proceed with assigning players to teams
+        $teamsWithFewMembers = DB::table('teams')
+            ->leftJoin('players', 'teams.id', '=', 'players.team_id')
+            ->where('teams.conference_id','>',0)
+            ->select('teams.id', 'teams.name', DB::raw('COUNT(players.id) as player_count'))
+            ->groupBy('teams.id', 'teams.name')
+            ->havingRaw('COUNT(players.id) < 20')
+            ->inRandomOrder() // Add randomization
+            ->get();
+
+        $teamsCount = $teamsWithFewMembers->count();
+        // dd($teamsCount);
+        if ($teamsCount === 0) {
+            $update = $this->storeNextSeasonStatsPerTeam();
+
+            if($seasonId == 0){
+                DB::table('players')
+                    ->where('team_id',0)
+                    ->update([
+                        'draft_status' => 'Undrafted',
+                        'is_drafted' => 0,
+                        'is_rookie' => 0
+                    ]);
+            }
+
+            if ($update) {
+
+                DB::table('seasons')
+                    ->where('id',  $seasonId)
+                    ->update(['status' => config('timeline.player_signings')]);
+
+                return response()->json([
+                    'error' => true,
+                    'message' => 'All teams have signed 15 players, and roles have been updated based on last season\'s stats.',
+                    'team_count' => $teamsCount,
+                    'current_season_id' => $seasonId,
+                    'update' => $update
+                ], 401);
+
+            } 
+            
+            else {
+
+                return response()->json([
+                    'message' => 'Role assigning error!',
+                    'update' => $update,
+                    'current_season_id' => $seasonId
+                ], 200);
+
+            }
+
+        } else {
+
+            $offers = $this->generateFreeAgencyOffers($nextSeason);
+            $signed = [];
+
+            foreach ($offers as $bundle) {
+                $player = DB::table('players')->where('id', $bundle['player_id'])->first();
+                if (!$player) {
+                    continue;
+                }
+
+                $bestOffer = $bundle['best_offer'];
+                if (!$bestOffer) {
+                    continue;
+                }
+
+                $bestOffer = $this->handleRestrictedFA($player, $bestOffer);
+                $signedRecord = $this->signPlayer($player, (int) $bestOffer['team_id'], $bestOffer, $nextSeason);
+
+                if ($signedRecord) {
+                    $signed[] = $signedRecord;
+                }
+            }
+
+            // Final check for incomplete teams
+            $incompleteTeams = DB::table('teams')
+                ->leftJoin('players', 'teams.id', '=', 'players.team_id')
+                ->select('teams.name', DB::raw('COUNT(players.id) as player_count'))
+                ->where('teams.conference_id','>',0)
+                ->groupBy('teams.name')
+                ->havingRaw('COUNT(players.id) < 20')
+                ->get()
+                ->map(function ($team) {
+                    return [
+                        'team_name' => $team->name,
+                        'players_needed' => 20 - $team->player_count,
+                    ];
+                })->filter(fn($team) => $team['players_needed'] > 0);
+
+            return [
+                'message' => 'Players have been assigned to teams.',
+                // 'remaining_players' => count($activePlayers) - count($usedPlayerIds), // Calculate remaining players
+                'incomplete_teams' => $incompleteTeams,
+                'season_id' => $seasonId,
+                'signed' => $signed,
+                'signed_count' => count($signed),
+            ];
+        }
+    }
     /**
      * Private helper: Select best compatible player for a team
      */
@@ -1528,6 +1645,7 @@ class FreeAgencyService
                 ->where('p.team_id', $teamId)
                 ->where('pss.season_id', $seasonId)
                 ->where('p.is_active', 1)
+                ->orderBy('p.overall_rating','asc')
                 ->orderBy('pss.player_valuation','asc')
                 ->orderBy('p.salary','asc')
                 ->limit($playerNeedsToWaive)

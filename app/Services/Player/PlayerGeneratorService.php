@@ -287,6 +287,24 @@ class PlayerGeneratorService
             'is_rookie' => true,
         ]);
 
+
+        DB::table('player_ratings')->updateOrInsert(
+            [
+                'player_id' => $player->id,
+                'season_id' => $currentSeasonId,
+            ],
+            [
+                'role' => 'bench',
+                'team_id' => 0,
+                'shooting_rating' => $shootingRating,
+                'defense_rating' => $defenseRating,
+                'passing_rating' => $passingRating,
+                'rebounding_rating' => $reboundingRating,
+                'overall_rating' => $overallRating,
+                'updated_at' => now(),
+            ]
+        );
+
         return $player;
 
     }

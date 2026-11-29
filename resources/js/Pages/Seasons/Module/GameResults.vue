@@ -114,8 +114,8 @@
                         <b>{{ playerFormatter(gameDetails.home_team.coach ?? 'Head Coach') }}</b>
                         <i class="fas text-gray-500">|</i>
                         <i :class="streakStatus(gameDetails.home_team.streak)">{{ gameDetails.home_team.streak }}</i>
-                        <!-- <i class="fas text-gray-500">|</i>
-                        <b> #{{ gameDetails.home_team.conference_rank }}</b> -->
+                        <i class="fas text-gray-500">|</i>
+                        <b class="text-nowrap">{{ gameDetails.home_team.ratings.overall_rating }} OVR</b>
                     </div>
 
                     <div 
@@ -217,8 +217,8 @@
                         <b>{{ playerFormatter(gameDetails.away_team.coach ?? 'Head Coach') }}</b>
                         <i class="fas">|</i>
                         <i :class="streakStatus(gameDetails.away_team.streak)">{{ gameDetails.away_team.streak }}</i>
-                        <!-- <i class="fas">|</i>
-                        <b> #{{ gameDetails.away_team.conference_rank }}</b> -->
+                        <i class="fas text-gray-500">|</i>
+                        <b class="text-nowrap">{{ gameDetails.away_team.ratings.overall_rating }} OVR</b>
                     </div>
 
                     <div 
@@ -356,7 +356,7 @@
                 </div>
             </div>
 
-            <div class="ratings-title">
+            <div class="ratings-title text-center text-wrap">
                 TEAM RATINGS
             </div>
 

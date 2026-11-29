@@ -22,8 +22,9 @@ class ArchiveService
 
     public function runArchives(int $seasonId)
     {
+        DB::beginTransaction();
+
         try{
-            DB::beginTransaction();
 
             $this->archiveStandingViewTable($seasonId);
 
@@ -385,7 +386,7 @@ class ArchiveService
 
     public function archiveTeamSeasonInfo()
     {
-        $latestSeasonId = get_current_season_id();
+        $latestSeasonId = get_current_season_id() + 1;
         $previousSeasonId = $latestSeasonId - 1;
 
         $teamsCoach = DB::table('teams')->get();

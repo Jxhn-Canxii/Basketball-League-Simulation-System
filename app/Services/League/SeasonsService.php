@@ -305,9 +305,9 @@ class SeasonsService
             return 1; //show update awards update to 9
         } elseif ($lastSeasonStatus == config('timeline.awards')) {
             return 2; //update player status update to 10
-        } elseif ($lastSeasonStatus == config('timeline.player_update')) {
+        } elseif ($lastSeasonStatus == config('timeline.coach_signings')) {
             return 3; //coach signings
-        }  elseif ($lastSeasonStatus == config('timeline.coach_signings')) {
+        }  elseif ($lastSeasonStatus == config('timeline.player_update')) {
             return 4; // draft
         } elseif ($lastSeasonStatus == config('timeline.draft')) {
             return 5; //trade

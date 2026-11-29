@@ -19,8 +19,9 @@ return new class extends Migration
             $table->unsignedBigInteger('coach_id');
             $table->integer('coach_iq');
             $table->integer('chemistry');
-            $table->integer('is_playoff_qualified');
-            $table->integer('is_defending_champion');
+            $table->boolean('is_playoff_qualified');
+            $table->boolean('is_defending_champion');
+            $table->boolean('is_rated')->default(false);
             $table->timestamps();
         });
     }

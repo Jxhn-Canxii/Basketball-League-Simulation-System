@@ -203,9 +203,7 @@ class ScheduleService
             if ($nextSeasonid == 1) {
                 $this->streak->insertTeamStreak();
             }
-
-            $this->archive->archiveTeamSeasonInfo();
-
+            
             DB::commit();
 
             return response()->json([

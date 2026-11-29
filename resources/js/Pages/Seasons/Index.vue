@@ -81,22 +81,10 @@
                                     <span>Awards</span>
                                 </button>
 
-                                <!-- Player Status -->
-                                <button
-                                    v-if="seasons.is_new_season == 2"
-                                    type="button"
-                                    :disabled="isProcessing"
-                                    class="season-action border-sky-500/20 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
-                                    @click.prevent="updatePlayerStatus"
-                                >
-                                    <i class="fa fa-users"></i>
-                                    <span>{{ isProcessing ? 'Updating...' : 'Update Players' }}</span>
-                                </button>
-
                                 <!-- Coach Signings -->
                                 <button
                                     v-if="
-                                        seasons.is_new_season == 3 ||
+                                        seasons.is_new_season == 2 ||
                                         seasons.is_new_season == 8
                                     "
                                     type="button"
@@ -110,6 +98,18 @@
                                         class="fa fa-chalkboard-teacher"
                                     ></i>
                                     <span>Coach Signings</span>
+                                </button>
+
+                                <!-- Player Status -->
+                                <button
+                                    v-if="seasons.is_new_season == 3"
+                                    type="button"
+                                    :disabled="isProcessing"
+                                    class="season-action border-sky-500/20 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
+                                    @click.prevent="updatePlayerStatus"
+                                >
+                                    <i class="fa fa-users"></i>
+                                    <span>{{ isProcessing ? 'Updating...' : 'Update Players' }}</span>
                                 </button>
 
                                 <!-- Rookie Draft -->

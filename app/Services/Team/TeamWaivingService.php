@@ -66,7 +66,7 @@ class TeamWaivingService
 
             // ✅ Find replacement
             $replacement = $this->freeAgencyService->getBestFreeAgentAvailable($player->position);
-            $bundle = $this->freeAgencyService->generateFreeAgencyOffers($seasonId);
+            $bundle = $this->freeAgencyService->generateFreeAgencyOffers();
             $bestOffer = array_rand($bundle['best_offer'], 1);
             if (!$bestOffer) {
                 return true;

@@ -135,7 +135,7 @@ class PlayerRatingsService
     //
     public function updateActivePlayers($request)
     {
-        // DB::beginTransaction(); // Start transaction
+        DB::beginTransaction(); // Start transaction
 
         try {
 
@@ -164,7 +164,16 @@ class PlayerRatingsService
                 if ($team) {
                     $teamName = $team->name;
                 }
-                $this->updateCoachContract($teamId);
+            }
+
+            $doneRating = DB::table('team_season_info')
+                    ->where('team_id', $teamId)
+                    ->where('season_id', $seasonId)
+                    ->where('is_rated', true)
+                    ->exists();
+
+            if($doneRating){
+                return true;
             }
 
             $improvedPlayers = [];
@@ -366,8 +375,8 @@ class PlayerRatingsService
                     'rebounding_rating' => $player->rebounding_rating,
                     'overall_rating' => $player->overall_rating,
                     'injury_prone_percentage' => $player->injury_prone_percentage,
-                ]);
-
+                ]); 
+                
                 // Log the updated ratings
                 $this->logPlayerRatings($player, $seasonId);
 
@@ -382,9 +391,20 @@ class PlayerRatingsService
                     $this->playerDecision($player,$teamId, $teamName,$nextSeasonId);
                 }
 
-                //last step
-                $this->updateContract($teamId);
             }
+            
+            //last step
+            $this->updateContract($teamId);
+
+            $this->updateCoachContract($teamId);
+
+            DB::table('team_season_info')
+                    ->where('id', $player->id)
+                    ->where('team_id', $teamId)
+                    ->where('season_id', $seasonId)
+                    ->update([
+                    'is_rated' => true,
+                ]);
 
             // Show alert if this is the last update
             if ($teamId == $lastTeamId) {
@@ -412,7 +432,7 @@ class PlayerRatingsService
                 ]);
             }
 
-            // DB::commit(); // Commit transaction
+            DB::commit(); // Commit transaction
 
             return response()->json([
                 'error' => false,
@@ -423,14 +443,18 @@ class PlayerRatingsService
                 're_signed_players' => $reSignedPlayers, // Include re-signed players in response
             ]);
         } catch (\Exception $e) {
-            // DB::rollBack(); // Rollback transaction on error
+            DB::rollBack(); // Rollback transaction on error
 
-            return true;
+            // Rethrow or handle the error as needed
+            throw $e;
         }
     }
 
-    public function updateCoachContract($teamId)
+    private function updateCoachContract($teamId)
     {
+        $latestSeasonId = get_current_season_id() ?? 0;
+        $prevSeasonId = $latestSeasonId - 1;
+
         $team = DB::table('teams')->where('id', $teamId)->first();
 
         if (!$team) {
@@ -455,12 +479,13 @@ class PlayerRatingsService
             ], 400);
         }
 
-        $newContractYears = $coach->contract_years - 1;
         $newAge = $coach->age + 1;
-        $newExperienceYears = $coach->experience_years + 1;  // Adding experience years
 
         // Check if the new age has reached or exceeded the retirement age
         $isRetired = $newAge >= $coach->retirement_age;
+
+        $newContractYears = $isRetired ? 0 : $coach->contract_years - 1;
+        $newExperienceYears = $isRetired ? $coach->experience_years : $coach->experience_years + 1;  // Adding experience years
 
         // Update the coach's contract, age, experience years, and active status
         DB::table('coaches')
@@ -470,11 +495,102 @@ class PlayerRatingsService
                 'age' => $newAge,
                 'experience_years' => $newExperienceYears,
                 'is_active' => $isRetired ? 0 : 1,  // Set is_active to false if retired
+                'team_id' => $isRetired ? 0 : $teamId,  // Set is_active to false if retired
                 'updated_at' => now(),
             ]);
 
-        $latestSeasonId = get_current_season_id() ?? 0;
-        $prevSeasonId = $latestSeasonId - 1;
+        if($isRetired){
+
+            DB::table('teams')
+            ->where('id', $team->id)
+            ->update([
+                'coach_id' => 0,
+                'updated_at' => now(),
+            ]);
+
+            // Insert into transactions table (retired)
+            DB::table('transactions')->insert([
+                'player_id' => 0,
+                'season_id' => $latestSeasonId,
+                'details' => $coach->name . ' has retired as coach. Last team: ['.$team->name.']',
+                'from_team_id' => $team->id,
+                'to_team_id' => 0,
+                'status' => 'retired',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $freeCoaches = DB::table('coaches')
+                    ->where('team_id', 0)
+                    ->where('is_active', 1)
+                    ->select('*')
+                    ->selectRaw('
+                        CASE 
+                            WHEN experience_years = 0 THEN 2
+                            WHEN winning_percentage < 0.3 THEN 3
+                            ELSE 1
+                        END as priority_group
+                    ')
+                    ->orderBy('priority_group', 'asc')
+                    ->orderBy('winning_percentage', 'desc')
+                    ->limit(10)
+                    ->get()
+                    ->shuffle() // Randomize after limiting
+                    ->first(); // Randomize after limiting
+
+                if($freeCoaches) {
+                    $ageRetirementDifference = $freeCoaches->retirement_age - $freeCoaches->age ?? 0;
+
+                    $contractYears =  rand(3,7);
+                    $updatedContractYears = $ageRetirementDifference < $contractYears ? $ageRetirementDifference : $contractYears;
+
+                    $newCoachExperienceYears = $freeCoaches->experience_years + 1;  // Adding experience years
+                    $newCoachAge = $freeCoaches->age + 1;  // Adding experience years
+
+                    // Sign coach
+                    DB::table('teams')
+                        ->where('id', $teamId)
+                        ->update([
+                            'coach_id' => $freeCoaches->id,
+                            'updated_at' => now(),
+                        ]);
+
+                    DB::table('team_season_info')
+                        ->where('id', $teamId)
+                        ->where('season_id', $latestSeasonId + 1)
+                        ->update([
+                            'coach_id' => $freeCoaches->id,
+                            'coach_iq' => $freeCoaches->coach_iq,
+                            'updated_at' => now(),
+                        ]);
+
+                    DB::table('coaches')
+                    ->where('id', $freeCoaches->id)
+                    ->update([
+                        'contract_years' => $updatedContractYears,
+                        'age' => $newCoachAge,
+                        'experience_years' => $newCoachExperienceYears,
+                        'team_id' => $teamId,  // Set is_active to false if retired
+                        'updated_at' => now(),
+                    ]);
+
+                    // Insert into transactions table (waived)
+                    DB::table('transactions')->insert([
+                        'player_id' => 0,
+                        'season_id' => $latestSeasonId,
+                        'details' => $freeCoaches->name . ' has been signed as a replacement head coach of ' . $team->name . '.',
+                        'from_team_id' => $team->id,
+                        'to_team_id' => 0,
+                        'status' => 'signed',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    return true;
+                }
+
+            return true;
+        }
 
         $teamPerformance = DB::table('standings_view')
             ->where('team_id', $teamId)
@@ -703,6 +819,7 @@ class PlayerRatingsService
         $existingRecord = DB::table('player_ratings')
             ->where('player_id', $player->id)
             ->where('season_id', $seasonId)
+            ->where('team_id',$player->team_id)
             ->exists();
 
         // Only update or insert ratings if no record exists for the current season
@@ -1007,131 +1124,144 @@ class PlayerRatingsService
 
     public function playerDecision($player,$teamId,$teamName,$seasonId){
 
-        $coach = $this->coachDecisionService
-                ->getTeamCoach($teamId);
+        // DB::beginTransaction();
 
-        /*
-        |--------------------------------------------------------------------------
-        | Get normal contract offer
-        |--------------------------------------------------------------------------
-        */
+        try{
+            $coach = $this->coachDecisionService
+                    ->getTeamCoach($teamId);
 
-        $offer = $this->contractService
-            ->getContractOffer(
-                $player,
-                $teamId
-            );
+            // dd($coach);
+            /*
+            |--------------------------------------------------------------------------
+            | Get normal contract offer
+            |--------------------------------------------------------------------------
+            */
 
-        if (!$offer) {
-            return false;
-        }
-
-        $baseScore = (float) (
-                $offer['valuation']
-                ?? $offer['salary']
-                ?? 50
-            );
-        
-        $signingScore = $this->coachDecisionService
-                ->getSigningScore(
-                    $coach,
+            $offer = $this->contractService
+                ->getContractOffer(
                     $player,
-                    $baseScore
+                    $teamId
                 );
 
-        $approvalChance = $this->coachDecisionService
-                ->getSigningApprovalChance(
-                    $coach,
-                    $signingScore
+            if (!$offer) {
+                return false;
+            }
+
+            $baseScore = (float) (
+                    $offer['valuation']
+                    ?? $offer['salary']
+                    ?? 50
+                );
+            
+            $signingScore = $this->coachDecisionService
+                    ->getSigningScore(
+                        $coach,
+                        $player,
+                        $baseScore
+                    );
+
+            $approvalChance = $this->coachDecisionService
+                    ->getSigningApprovalChance(
+                        $coach,
+                        $signingScore
+                    );
+
+            $isMaxContract = (
+                    ($offer['contract_type'] ?? null) === 'max'
                 );
 
-        $isMaxContract = (
-                ($offer['contract_type'] ?? null) === 'max'
-            );
-
-        $salary = (float) (
-                $offer['salary']
-                ?? 0
-            );
-
-        // 'players.loyalty_rating', // Add any additional player fields
-        // 'players.satisfaction_rating', // Add any additional player fields
-        // 'players.negotation_skill_rating', // Add any additional player fields
-        // 'players.ambition_rating' // Add any additional player fields
-
-        if($isMaxContract && $player->satisfaction_rating > 60) {
-                $shouldSign = true;
-        } 
-        else {
-
-            $isLoyalandSatisfied = ($player->satisfaction_rating > 75) && ($player->loyalty_rating > 90);
-            $isCoachCompetent = DB::table('coaches')->where('id',$coach->id)->sum('winning_percentage') > 150;
-            $isTeamWinner = DB::table('team_season_info')->where('team_id',$teamId)->sum('is_playoff_qualified') > 1;
-            $salaryFactor = $salary >= ($player->salary - ($player->salary * 0.15));
-            $shouldSign = ($isCoachCompetent && $isTeamWinner) || $isLoyalandSatisfied || $salaryFactor;
-
-            if($shouldSign) {
-
-                $years = (int) (
-                    $offer['years']
-                    ?? $offer['contract_years']
-                    ?? 1
+            $salary = (float) (
+                    $offer['salary']
+                    ?? 0
                 );
 
-                $contractSeason = ($player->contract_years == 0) ? $seasonId : $seasonId + 1;
+            // 'players.loyalty_rating', // Add any additional player fields
+            // 'players.satisfaction_rating', // Add any additional player fields
+            // 'players.negotation_skill_rating', // Add any additional player fields
+            // 'players.ambition_rating' // Add any additional player fields
 
-                DB::table('players')
-                    ->where('id', $player->id)
-                    ->update([
+            if($isMaxContract && $player->satisfaction_rating > 60) {
+                    $shouldSign = true;
+            } 
+            else {
+
+                $isLoyalandSatisfied = ($player->satisfaction_rating > 75) && ($player->loyalty_rating > 90);
+                $isCoachCompetent = DB::table('coaches')->where('id',$coach->id)->value('winning_percentage') > 50;
+                $isTeamWinnerOnLast5Season = DB::table('team_season_info')->where('team_id',$teamId)->orderBy('id', 'desc')->limit(5)->sum('is_playoff_qualified') > 1;
+                $salaryFactor = $salary >= ($player->salary - ($player->salary * 0.15));
+                $shouldSign = ($isCoachCompetent && $isTeamWinnerOnLast5Season) || $isLoyalandSatisfied || $salaryFactor;
+
+                if($shouldSign) {
+
+                    $years = (int) (
+                        $offer['years']
+                        ?? $offer['contract_years']
+                        ?? 1
+                    );
+
+                    $contractSeason = ($player->contract_years == 0) ? $seasonId : $seasonId + 1;
+
+                    DB::table('players')
+                        ->where('id', $player->id)
+                        ->update([
+                            'team_id' => $teamId,
+                            'contract_years' => $player->contract_years + $years,
+                            'updated_at' => now(),
+                        ]);
+
+                    $results[] = [
+                        'player_id' => $player->id,
                         'team_id' => $teamId,
-                        'contract_years' => $player->contract_years + $years,
-                        'updated_at' => now(),
+                        'coach_id' => $coach?->id,
+                        'decision' => 'signed',
+                        'signing_score' => round($signingScore, 2),
+                        'approval_chance' => round($approvalChance, 2),
+                    ];
+
+                    // Insert the transaction record into the transactions table
+                    DB::table('transactions')->insert([
+                        'player_id' => $player->id,
+                        'season_id' => $seasonId,
+                        'details' => $player->name . ' has decided to sign for ' . $teamName . ' on his player option for ' . $years . ' years on a ' . $offer['contract_type'] . ' contract worth ₱' . number_format((float) $offer['salary'], 2) . '.',
+                        'from_team_id' => $teamId, // Assuming the player is a free agent and has no previous team
+                        'to_team_id' => $teamId,
+                        'status' => 'signed',
                     ]);
 
-                $results[] = [
-                    'player_id' => $player->id,
-                    'team_id' => $teamId,
-                    'coach_id' => $coach?->id,
-                    'decision' => 'signed',
-                    'signing_score' => round($signingScore, 2),
-                    'approval_chance' => round($approvalChance, 2),
-                ];
+                    DB::table('player_contracts')->insert([
+                        'player_id' => $player->id,
+                        'season_id' => $contractSeason,
+                        'team_id' => $teamId,
+                        'salary' => $offer['salary'],
+                        'contract_years' => $offer['years'],
+                        'contract_type' => $offer['contract_type'],
+                        'player_option' => $offer['player_option'] ?? false,
+                        'team_option' => $offer['team_option'] ?? false,
+                        'no_trade_clause' => $offer['no_trade_clause'] ?? false,
+                        'status' => 'signed',
+                    ]);
 
-                // Insert the transaction record into the transactions table
-                DB::table('transactions')->insert([
-                    'player_id' => $player->id,
-                    'season_id' => $seasonId,
-                    'details' => $player->name . ' has decided to sign for ' . $teamName . ' on his player option for ' . $years . ' years on a ' . $offer['contract_type'] . ' contract worth ₱' . number_format((float) $offer['salary'], 2) . '.',
-                    'from_team_id' => $teamId, // Assuming the player is a free agent and has no previous team
-                    'to_team_id' => $teamId,
-                    'status' => 'signed',
-                ]);
-
-                DB::table('player_contracts')->insert([
-                    'player_id' => $player->id,
-                    'season_id' => $contractSeason,
-                    'team_id' => $teamId,
-                    'salary' => $offer['salary'],
-                    'contract_years' => $offer['years'],
-                    'contract_type' => $offer['contract_type'],
-                    'player_option' => $offer['player_option'] ?? false,
-                    'team_option' => $offer['team_option'] ?? false,
-                    'no_trade_clause' => $offer['no_trade_clause'] ?? false,
-                    'status' => 'signed',
-                ]);
+                }
+                else{
+                    // Insert the transaction record into the transactions table
+                    DB::table('transactions')->insert([
+                        'player_id' => $player->id,
+                        'season_id' => $seasonId,
+                        'details' => $player->name . ' has declined his player option for' . $teamName .'.',
+                        'from_team_id' => $teamId,
+                        'to_team_id' => 0,
+                        'status' => 'declined',
+                    ]);
+                }
 
             }
-            else{
-                // Insert the transaction record into the transactions table
-                DB::table('transactions')->insert([
-                    'player_id' => $player->id,
-                    'season_id' => $seasonId,
-                    'details' => $player->name . ' has declined his player option for' . $teamName .'.',
-                    'from_team_id' => $teamId,
-                    'to_team_id' => 0,
-                    'status' => 'declined',
-                ]);
-            }
+            
+            // DB::commit();
+
+        } catch(\Exception $e){
+            // DB::rollback();
+
+            throw $e;
         }
     }
     
@@ -1164,11 +1294,8 @@ class PlayerRatingsService
 
                 break;
 
-            // case 'SHOP':
-
-            //     // Do not automatically waive.
-            //     // This can later feed your trade system.
-            //     break;
+            default:
+            break;
         }
     }
 

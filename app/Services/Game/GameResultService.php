@@ -456,8 +456,8 @@ class GameResultService
                 ];
             })->sortByDesc('composite_score')->values()->toArray();  // Sort by composite score in descending order
         }
-        $homeTeamRatings = $this->getTeamRatingsPerSeason($game->season_id, $game->home_id);
-        $awayTeamRatings = $this->getTeamRatingsPerSeason($game->season_id, $game->away_id);
+        $homeTeamRatings = $this->getTeamRatingsPerSeason($game->season_id, $game->home_id,$game->game_id);
+        $awayTeamRatings = $this->getTeamRatingsPerSeason($game->season_id, $game->away_id,$game->game_id);
 
 
         $injury = $this->getIngameInjury($game->game_id);
@@ -694,26 +694,34 @@ class GameResultService
             ->where('game_id', $gameId)
             ->get();
     }
-    private function getTeamRatingsPerSeason(int $seasonId,int $teamId)
+    private function getTeamRatingsPerSeason(int $seasonId,int $teamId, $gameId)
     {
-        $seasonStatsDBName = $this->helper->getSeasonStatsDBName($seasonId);
+        $playerStatsDBName = $this->helper->getPlayerStatsDatabaseName($seasonId);
 
         // Get team ratings for the given season using the player_ratings table
-        $teamRatings = DB::table($seasonStatsDBName.' as player_season_stats') // Changed table to player_season_stats
-            ->join('players as p', 'player_season_stats.player_id', '=', 'p.id') // Join with player_ratings table
-            ->join('teams as t', 'player_season_stats.team_id', '=', 't.id')
+        $teamRatings = DB::table($playerStatsDBName.' as player_game_stats') // Changed table to player_game_stats
+            // ->join('players as p', 'player_game_stats.player_id', '=', 'p.id') // Join with player_ratings table
+            ->leftJoin('player_ratings as pr', function ($join) use ($seasonId) {
+                $join->on('pr.player_id', '=', 'player_game_stats.player_id')
+                    ->where('pr.season_id', '=', $seasonId - 1);
+            })
+            ->join('teams as t', 'player_game_stats.team_id', '=', 't.id')
             ->select(
                 't.id as team_id',
                 't.name as team_name',
-                'player_season_stats.season_id',
-                DB::raw('ROUND(AVG(p.defense_rating)) as defense_rating'),
-                DB::raw('ROUND(AVG(p.shooting_rating)) as offense_rating'), // Assuming offense is shooting_rating
-                DB::raw('ROUND(AVG(p.passing_rating)) as passing_rating'),
-                DB::raw('ROUND(AVG(p.rebounding_rating)) as rebounding_rating')
+                'player_game_stats.season_id',
+                DB::raw('ROUND(AVG(pr.defense_rating)) as defense_rating'),
+                DB::raw('ROUND(AVG(pr.shooting_rating)) as offense_rating'), // Assuming offense is shooting_rating
+                DB::raw('ROUND(AVG(pr.passing_rating)) as passing_rating'),
+                DB::raw('ROUND(AVG(pr.rebounding_rating)) as rebounding_rating'),
+                DB::raw('ROUND(AVG(pr.overall_rating)) as overall_rating')
             )
-            ->where('player_season_stats.season_id', $seasonId)  // Filter by season
-            ->where('player_season_stats.team_id', $teamId)  // Filter by team_id (optional)
-            ->groupBy('t.id', 't.name', 'player_season_stats.season_id')
+            ->where('player_game_stats.season_id', $seasonId)  // Filter by season
+            ->where('player_game_stats.team_id', $teamId)  // Filter by team_id (optional)
+            ->where('player_game_stats.game_id', $gameId)  // Filter by game_id (optional)
+            ->where('player_game_stats.is_reserved', 0)  // Filter by is_reserved (optional)
+            ->where('player_game_stats.minutes','>', 0)  // Filter by is_reserved (optional)
+            ->groupBy('t.id', 't.name', 'player_game_stats.season_id')
             ->get();
 
         if ($teamRatings->isEmpty()) {

@@ -2,11 +2,18 @@
 
 namespace App\Services\Coach;
 
+use App\Services\Archive\ArchiveService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class CoachService
 {
+    protected $archive;
+
+    public function __construct()
+    {
+        $this->archive = new ArchiveService();
+    }
     public function listCoaches($request)
     {
         // Retrieve search query from request
@@ -146,6 +153,8 @@ class CoachService
             
         }
 
+        $this->archive->archiveTeamSeasonInfo();
+
         // Start by updating the season status to indicate coach signings have ended
         DB::table('seasons')
             ->where('id', $latestSeasonId)
@@ -157,54 +166,59 @@ class CoachService
     public function assignFreeAgentCoaches()
     {
         $currentSeasonId = get_current_season_id() ?? 1;
-
-        $teamsWithoutCoach = DB::table('teams')->where('coach_id', 0)->where('conference_id','>','0')->get();
-        $teamCount = $teamsWithoutCoach->count();
-        $maxCoachesToQuery = $teamCount + 10;
-
-        if ($teamsWithoutCoach->isEmpty()) {
-            $this->endCoachSignings();
-
-            return response()->json([
-                'message' => 'No teams need a coach. Ended coach signings.'
-            ], 400);
-        }
-
-        $freeCoaches = DB::table('coaches')
-            ->where('team_id', 0)
-            ->where('is_active', 1)
-            ->select('*')
-            ->selectRaw('
-                CASE 
-                    WHEN experience_years = 0 THEN 2
-                    WHEN winning_percentage < 0.3 THEN 3
-                    ELSE 1
-                END as priority_group
-            ')
-            ->orderBy('priority_group', 'asc')
-            ->orderBy('winning_percentage', 'desc')
-            ->limit($maxCoachesToQuery)
-            ->get()
-            ->shuffle(); // Randomize after limiting
-
-        if ($freeCoaches->isEmpty()) {
-            return response()->json([
-                'message' => 'No free agent coaches available. Please invite coaches for applications.'
-            ], 400);
-        }
-
-        $assigned = [];
-        $freeCoachesArray = $freeCoaches->toArray();
-
         // Start Transaction
         DB::beginTransaction();
 
         try {
+
+            $teams = DB::table('teams')->where('conference_id','>','0')->get();
+            
+            $teamsWithoutCoach = DB::table('teams')->where('coach_id', 0)->where('conference_id','>','0')->get();
+                            
+            $teamCount = $teamsWithoutCoach->count();
+            $maxCoachesToQuery = $teamCount + 10;
+
+            if ($teamsWithoutCoach->isEmpty()) {
+                $this->endCoachSignings();
+
+                return response()->json([
+                    'message' => 'No teams need a coach. Ended coach signings.'
+                ], 400);
+            }
+
+            $freeCoaches = DB::table('coaches')
+                ->where('team_id', 0)
+                ->where('is_active', 1)
+                ->select('*')
+                ->selectRaw('
+                    CASE 
+                        WHEN experience_years = 0 THEN 2
+                        WHEN winning_percentage < 0.3 THEN 3
+                        ELSE 1
+                    END as priority_group
+                ')
+                ->orderBy('priority_group', 'asc')
+                ->orderBy('winning_percentage', 'desc')
+                ->limit($maxCoachesToQuery)
+                ->get()
+                ->shuffle(); // Randomize after limiting
+
+            if ($freeCoaches->isEmpty()) {
+                return response()->json([
+                    'message' => 'No free agent coaches available. Please invite coaches for applications.'
+                ], 400);
+            }
+
+            $assigned = [];
+            $freeCoachesArray = $freeCoaches->toArray();
+
             foreach ($teamsWithoutCoach as $team) {
                 $coach = array_shift($freeCoachesArray);
+                $ageRetirementDifference = $coach->retirement_age - $coach->age ?? 0;
 
-                if ($coach) {
-                    $contractYears = rand(3, 7);
+                $contractYears = rand(3, 7);
+
+                if ($coach && $ageRetirementDifference > $contractYears) {
 
                     // Update team
                     DB::table('teams')
@@ -216,7 +230,7 @@ class CoachService
                         ->where('id', $coach->id)
                         ->update([
                             'team_id' => $team->id,
-                            'contract_years' => $contractYears
+                            'contract_years' => $contractYears + 1
                         ]);
 
                     // Insert into transactions
@@ -235,8 +249,6 @@ class CoachService
                         'team_id' => $team->id,
                         'coach_id' => $coach->id,
                     ];
-                } else {
-                    break;
                 }
             }
 
@@ -335,64 +347,68 @@ class CoachService
                     ->shuffle() // Randomize after limiting
                     ->first(); // Randomize after limiting
 
-                // Sign coach
-                DB::table('teams')
-                    ->where('id', $teamId)
-                    ->update([
-                        'coach_id' => $freeCoaches->id,
+                $ageRetirementDifference = $freeCoaches->retirement_age - $freeCoaches->age ?? 0;
+
+                if ($freeCoaches && $ageRetirementDifference > $contractYears) {
+                    // Sign coach
+                    DB::table('teams')
+                        ->where('id', $teamId)
+                        ->update([
+                            'coach_id' => $freeCoaches->id,
+                            'updated_at' => now(),
+                        ]);
+
+                    DB::table('team_season_info')
+                        ->where('id', $teamId)
+                        ->where('season_id', $latestSeasonId)
+                        ->update([
+                            'coach_id' => $freeCoaches->id,
+                            'coach_iq' => $freeCoaches->coach_iq,
+                            'updated_at' => now(),
+                        ]);
+
+                    DB::table('coaches')
+                        ->where('id', $freeCoaches->id)
+                        ->update([
+                            'contract_years' =>  $contractYears,
+                            'team_id' => $teamId,
+                            'updated_at' => now(),
+                        ]);
+
+                    // Waive coach
+                    DB::table('coaches')
+                        ->where('id', $coachId)
+                        ->update([
+                            'team_id' => 0,
+                            'updated_at' => now(),
+                        ]);
+
+                    // Insert into transactions table (waived)
+                    DB::table('transactions')->insert([
+                        'player_id' => 0,
+                        'season_id' => $latestSeasonId,
+                        'details' => $coach->name . ' has been fired as a head coach of ' . $team->name . ' due to worst win percentage in a 2-year span.',
+                        'from_team_id' => $team->id,
+                        'to_team_id' => 0,
+                        'status' => 'fired',
+                        'created_at' => now(),
                         'updated_at' => now(),
                     ]);
 
-                DB::table('team_season_info')
-                    ->where('id', $teamId)
-                    ->where('season_id', $latestSeasonId)
-                    ->update([
-                        'coach_id' => $freeCoaches->id,
-                        'coach_iq' => $freeCoaches->coach_iq,
+                    // Insert into transactions table (waived)
+                    DB::table('transactions')->insert([
+                        'player_id' => 0,
+                        'season_id' => $latestSeasonId,
+                        'details' => $freeCoaches->name . ' has been signed as a replacement head coach of ' . $team->name . '.',
+                        'from_team_id' => $team->id,
+                        'to_team_id' => 0,
+                        'status' => 'signed',
+                        'created_at' => now(),
                         'updated_at' => now(),
                     ]);
 
-                DB::table('coaches')
-                    ->where('id', $freeCoaches->id)
-                    ->update([
-                        'contract_years' =>  $contractYears,
-                        'team_id' => $teamId,
-                        'updated_at' => now(),
-                    ]);
-
-                // Waive coach
-                DB::table('coaches')
-                    ->where('id', $coachId)
-                    ->update([
-                        'team_id' => 0,
-                        'updated_at' => now(),
-                    ]);
-
-                // Insert into transactions table (waived)
-                DB::table('transactions')->insert([
-                    'player_id' => 0,
-                    'season_id' => $latestSeasonId,
-                    'details' => $coach->name . ' has been fired as a head coach of ' . $team->name . ' due to worst win percentage in a 2-year span.',
-                    'from_team_id' => $team->id,
-                    'to_team_id' => 0,
-                    'status' => 'fired',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-                // Insert into transactions table (waived)
-                DB::table('transactions')->insert([
-                    'player_id' => 0,
-                    'season_id' => $latestSeasonId,
-                    'details' => $freeCoaches->name . ' has been signed as a replacement head coach of ' . $team->name . '.',
-                    'from_team_id' => $team->id,
-                    'to_team_id' => 0,
-                    'status' => 'signed',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-                return true;
+                    return true;
+                }
 
             }
             DB::commit();
@@ -766,10 +782,6 @@ class CoachService
             ->where(
                 'team_season_info.coach_id',
                 $coach_id
-            )
-            ->where(
-                'seasons.status',
-                17
             )
             ->count();
 

@@ -257,14 +257,14 @@ class TeamManagementService
 
                 if ((int) $player->draft_round === 1) {
 
-                    $draftBonus += 8;
+                    $draftBonus += 1;
 
                     if (!empty($player->draft_pick)) {
 
                         if ($player->draft_pick <= 10) {
-                            $draftBonus += 8;
+                            $draftBonus += 5;
                         } elseif ($player->draft_pick <= 20) {
-                            $draftBonus += 4;
+                            $draftBonus += 3;
                         }
                     }
                 }

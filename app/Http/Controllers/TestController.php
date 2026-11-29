@@ -437,7 +437,34 @@ class TestController extends Controller
         return $prevChampion;
 
     }
+
     public function gameflow(){
+            $teams = DB::table('teams')->where('conference_id','>','0')->get();
+
+            foreach ($teams as $team) {
+                # code...
+                $coach = DB::table('coaches')->where('team_id',$team->id)->where('is_active',1)->first();
+
+                if(!$coach){
+                    DB::table('teams')->where('id',$team->id)->update([
+                        'coach_id' => 0
+                    ]);
+                }
+            }
+
+            echo "done";
+    }
+
+    public function archiveTeamInfo(){
+
+        $teamSeasonInfo = $this->archive->archiveTeamSeasonInfo();
+
+        if($teamSeasonInfo){
+            echo "success";
+        }
+    }
+
+    public function retiredPlayer(){
         $retiredPlayers = DB::table('players')
             ->select('players.id as player_id','players.age as player_age','coaches.experience_years as exp')
             ->join('coaches','players.id','=','coaches.player_id')
