@@ -1185,10 +1185,12 @@ class PlayerRatingsService
             } 
             else {
 
+                $recentContract = DB::table('player_contracts')->where('player_id', $player->id)->orderBy('id', 'desc')->first();
+
                 $isLoyalandSatisfied = ($player->satisfaction_rating > 75) && ($player->loyalty_rating > 90);
                 $isCoachCompetent = DB::table('coaches')->where('id',$coach->id)->value('winning_percentage') > 50;
                 $isTeamWinnerOnLast5Season = DB::table('team_season_info')->where('team_id',$teamId)->orderBy('id', 'desc')->limit(5)->sum('is_playoff_qualified') > 1;
-                $salaryFactor = $salary >= ($player->salary - ($player->salary * 0.15));
+                $salaryFactor = $salary >= ($recentContract->salary - ($recentContract->salary * 0.15));
                 $shouldSign = ($isCoachCompetent && $isTeamWinnerOnLast5Season) || $isLoyalandSatisfied || $salaryFactor;
 
                 if($shouldSign) {
